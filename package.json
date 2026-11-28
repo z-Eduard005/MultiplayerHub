@@ -1,6 +1,6 @@
 {
   "name": "MultiplayerHub",
-  "version": "1.6.6",
+  "version": "1.6.7",
   "author": "z-eduard005",
   "license": "MIT",
   "repository": {
@@ -22,7 +22,8 @@
     "pkg-handle": "pkg build/main.js -o build/MultiplayerHub.exe -t node18-win-x64 && node scripts/set-win-icon.js && pkg build/main.js -o build/MultiplayerHub -t node18-linux-x64 && chmod +x build/MultiplayerHub",
     "build": "npm run ts-handle && npm run pkg-handle",
     "release": "node scripts/bump-version.js && npm run build && node scripts/release.js",
-    "test-live": "npm run build && cp build/MultiplayerHub ~/.MultiplayerHub/MultiplayerHub && xdg-terminal-exec ~/.MultiplayerHub/MultiplayerHub && echo -e '\n✔ TESTED'"
+    "test-live": "npm run build && cp build/MultiplayerHub ~/.MultiplayerHub/MultiplayerHub && xdg-terminal-exec ~/.MultiplayerHub/MultiplayerHub && echo -e '\n✔ TESTED'",
+    "update-tui": "node scripts/update-tui.js"
   },
   "devDependencies": {
     "@types/node": "^22.20.1",
@@ -36,6 +37,6 @@
     "typescript-eslint": "^8.41.0"
   },
   "dependencies": {
-    "@z-eduard005/tui-lib": "^0.1.7"
+    "@z-eduard005/tui-lib": "^0.1.8"
   }
 }
