@@ -29,7 +29,7 @@ Servers are created and played through the app: whoever comes online hosts it, t
 - **Simple UI** — as easy as a game launcher, as capable as a hosting panel.
 - **Under-the-hood access** — change server.properties or any other files and settings.
 - **No dedicated host** — whoever comes online first hosts the server, everyone joins, and hosting moves along automatically when they leave. No one person has to keep their PC on — play works for as long as anyone wants to play.
-- **Invite friends** — every server has a short invite string. A friend pastes it once and can simply connect at any time.
+- **Invite friends** — every server has a short invite code. A friend pastes it once and can simply connect at any time.
 - **Multiple servers** — create as many servers as you like, each with its own world, its own players.
 - **Always up to date** — the app keeps itself fresh on its own.
 - **Shared modpack** — owner mods and configs can be shared with all players automatically.

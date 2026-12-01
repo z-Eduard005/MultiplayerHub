@@ -71,6 +71,7 @@ export default class App {
   private static readonly DESKTOP_ENTRY_PATH = join(USER_DIR, ".local", "share", "applications");
   private static readonly DESKTOP_ENTRY_FILE = join(App.DESKTOP_ENTRY_PATH, APP_NAME + ".desktop");
   private static readonly PENDING_DIR = join(INSTANCES_DIR, "PENDING_DIR");
+  private static readonly WIN_CONSOLE_FONT_SIZE = 28;
   private static readonly INVITE_VERSION = "V1";
   private static readonly SUPPORTED_PMS = {
     "dnf": sudo("dnf install -y --skip-unavailable"),
@@ -203,7 +204,17 @@ Categories=Application;`,
     const appFile = normalize(App.FILE).toLowerCase();
 
     if (processPath === appFile) return;
-    if (IS_WIN32) await run(`powershell -Command "Add-MpPreference -ExclusionPath '${APP_DIR}'"`, { inherit: true });
+    if (IS_WIN32) {
+      await run(`powershell -Command "Add-MpPreference -ExclusionPath '${APP_DIR}'"`, { inherit: true });
+
+      await tryCatch(
+        async () => await run(
+          `reg add "HKCU\\Console\\${App.FILE.replace(/\\/g, "_")}" /v FontSize /t REG_DWORD /d ${App.WIN_CONSOLE_FONT_SIZE << 16} /f`
+        ),
+        "Failed to set console font size",
+        true
+      );
+    }
     await rename(process.execPath, App.FILE);
 
     log(
@@ -314,6 +325,7 @@ Categories=Application;`,
     });
 
     if (value !== "accept" || cancelled) throwErr("Please accept Setup Agreement to continue using the app");
+    await App.putConfig(CONFIG_FILE, { agreementAccepted: true });
     UI.destroyAltScreen();
   }
 
@@ -357,7 +369,7 @@ Categories=Application;`,
     await App.moveBinnary();
 
     let config = await App.getConfig(CONFIG_FILE);
-    if (config["installed"] !== true) await App.setupAgreement();
+    if (config["agreementAccepted"] !== true) await App.setupAgreement();
 
     await App.checkUpdates();
 
@@ -437,7 +449,7 @@ Categories=Application;`,
     }, `Failed to remove instance "${name}"`);
   }
 
-  static async generateInviteString(serverName: string): Promise<string> {
+  static async generateInviteCode(serverName: string): Promise<string> {
     return await tryCatch(async () => {
       const config = await App.getConfig(CONFIG_FILE);
       const instances = (config["instances"] as Instance[]) ?? [];
@@ -470,13 +482,13 @@ Categories=Application;`,
       };
 
       return App.encodeInvite(data);
-    }, "Failed to generate invite string");
+    }, "Failed to generate invite code");
   }
 
   static async importInvite(invite: string): Promise<string> {
     return await tryCatch(async () => {
       const data = App.parseInvite(invite);
-      if (!App.isValidInvite(data)) throwErr("Invalid invite string: missing required fields");
+      if (!App.isValidInvite(data)) throwErr("Invalid invite code: missing required fields");
       const { id, networkId, nickName, serverName, privateKey, repoUrl, mcVersion, playersDataSync } = data;
 
       const config = await App.getConfig(CONFIG_FILE);
@@ -502,7 +514,7 @@ Categories=Application;`,
       instances.push(entry);
       await App.putConfig(CONFIG_FILE, { instances });
       return name;
-    }, "Failed to decode invite string");
+    }, "Failed to decode invite code");
   }
 
   static async syncClientData(direction: "save" | "load", serverName: string) {
@@ -566,22 +578,22 @@ Categories=Application;`,
     const u16 = (v: number) => out.push((v >> 8) & 0xff, v & 0xff);
     const str = (s: string) => {
       const b = Buffer.from(s, "utf8");
-      if (b.length === 0 || b.length > 0xff) throwErr("Invalid invite string: wrong format");
+      if (b.length === 0 || b.length > 0xff) throwErr("Invalid invite code: wrong format");
       u8(b.length);
       out.push(...b);
     };
     const id = data.id.replace(/-/g, "");
-    if (id.length !== 32) throwErr("Invalid invite string: wrong format");
-    if (data.networkId.length !== 16) throwErr("Invalid invite string: wrong format");
+    if (id.length !== 32) throwErr("Invalid invite code: wrong format");
+    if (data.networkId.length !== 16) throwErr("Invalid invite code: wrong format");
     out.push(...Buffer.from(id, "hex"));
     out.push(...Buffer.from(data.networkId, "hex"));
     u8(data.playersDataSync ? 1 : 0);
     const marker = data.mcVersion.startsWith("Fabric ") ? 1 : data.mcVersion.startsWith("Forge ") ? 0 : -1;
-    if (marker === -1) throwErr("Invalid invite string: wrong format");
+    if (marker === -1) throwErr("Invalid invite code: wrong format");
     const parts = data.mcVersion.split(" ")[1]?.split(".") ?? [];
     const minor = Number(parts[1]);
     const patch = parts[2] !== undefined ? Number(parts[2]) : 0;
-    if (!Number.isInteger(minor) || minor < 0 || minor > 0xff || !Number.isInteger(patch) || patch < 0 || patch > 0xff) throwErr("Invalid invite string: wrong format");
+    if (!Number.isInteger(minor) || minor < 0 || minor > 0xff || !Number.isInteger(patch) || patch < 0 || patch > 0xff) throwErr("Invalid invite code: wrong format");
     u8(marker);
     u8(minor);
     u8(patch);
@@ -592,14 +604,14 @@ Categories=Application;`,
       : data.repoUrl;
     str(repoUrl);
     const keyBytes = Buffer.from(data.privateKey, "base64");
-    if (keyBytes.length === 0 || keyBytes.length > 0xffff) throwErr("Invalid invite string: wrong format");
+    if (keyBytes.length === 0 || keyBytes.length > 0xffff) throwErr("Invalid invite code: wrong format");
     u16(keyBytes.length);
     out.push(...keyBytes);
     return Buffer.from(out);
   }
 
   private static bytesToInvite(buf: Buffer): Invite {
-    const bad = () => throwErr("Invalid invite string: wrong format");
+    const bad = () => throwErr("Invalid invite code: wrong format");
     let pos = 0;
     const need = (n: number): Buffer => {
       if (pos + n > buf.length) bad();

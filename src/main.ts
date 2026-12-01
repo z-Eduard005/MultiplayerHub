@@ -38,7 +38,7 @@ tryCatch(
         const items: ListItem[] = ready
           ? [
             { value: "play-on-server", label: "/ Play on Server" },
-            { value: "copy-invite-string", label: "_ Copy Invite string" },
+            { value: "copy-invite-code", label: "_ Copy Invite code" },
             { value: "change-memory-allocation", label: "* Change Memory allocation" },
             ...(isNotMine
               ? [ztNetworkItem]
@@ -92,8 +92,8 @@ tryCatch(
           instanceError.value = null;
           break;
         }
-        if (value === "copy-invite-string") {
-          const invite = await App.generateInviteString(serverName);
+        if (value === "copy-invite-code") {
+          const invite = await App.generateInviteCode(serverName);
           await App.copyToClipboard(invite);
         }
         if (value === "change-memory-allocation") {
@@ -458,7 +458,7 @@ tryCatch(
             });
 
             await Git.initWorld(serverName, value);
-            await App.generateInviteString(serverName);
+            await App.generateInviteCode(serverName);
             await App.updateInstance(serverName, { state: "ready" });
 
             step = 4;
@@ -477,17 +477,17 @@ tryCatch(
         const instances = (config["instances"] as Instance[]) ?? [];
 
         const { value: invite, cancelled } = await UI.input({
-          title: `Paste invite string (${IS_WIN32 ? "Ctrl+V" : "Ctrl+Shift+V"})`,
-          desc: "Ask the server owner for an invite string",
+          title: `Paste invite code (${IS_WIN32 ? "Ctrl+V" : "Ctrl+Shift+V"})`,
+          desc: "Ask the server owner for an invite code",
           backText: "Back (Esc) · /Add New Server",
           maxLen: 2048,
           validate: (v: string) => {
             try {
               const data = App.parseInvite(v);
-              if (!App.isValidInvite(data)) return "Invalid invite string: missing required fields";
+              if (!App.isValidInvite(data)) return "Invalid invite code: missing required fields";
               if (instances.some(i => i.id === data.id)) return "This server is already in your list";
             } catch {
-              return "Invalid invite string: wrong format";
+              return "Invalid invite code: wrong format";
             }
             return null;
           },
