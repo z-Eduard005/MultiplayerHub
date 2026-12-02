@@ -39,6 +39,10 @@ tryCatch(
           ? [
             { value: "play-on-server", label: "/ Play on Server" },
             { value: "copy-invite-code", label: "_ Copy Invite code" },
+            ...(inst.owner === "me"
+              ? [{ value: "players-access", label: "& Players Access Page" }]
+              : []
+            ),
             { value: "change-memory-allocation", label: "* Change Memory allocation" },
             ...(isNotMine
               ? [ztNetworkItem]
@@ -95,6 +99,19 @@ tryCatch(
         if (value === "copy-invite-code") {
           const invite = await App.generateInviteCode(serverName);
           await App.copyToClipboard(invite);
+        }
+        if (value === "players-access") {
+          const config = await App.getConfig(CONFIG_FILE);
+          const networkId = inst.zerotierID ?? config["zerotierID"] as string | undefined;
+          if (!networkId) {
+            log("Zerotier Network ID is missing for this server", "warning");
+            continue;
+          }
+          await tryCatch(
+            async () => await run(`${IS_WIN32 ? 'start ""' : "xdg-open"} "${Zerotier.NETWORK_URL}/${networkId}"`),
+            "Failed to open Players Access page",
+            true
+          );
         }
         if (value === "change-memory-allocation") {
           const { value: newRam, cancelled } = await UI.input({

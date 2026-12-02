@@ -311,6 +311,7 @@ Categories=Application;`,
           ram: `${(totalmem() / 1024 / 1024 / 1024).toFixed(1)} GB`,
           date: new Date().toISOString(),
         }),
+        signal: AbortSignal.timeout(5000),
       });
     }, "Launch ping failed", true);
   }
@@ -590,13 +591,10 @@ Categories=Application;`,
     u8(data.playersDataSync ? 1 : 0);
     const marker = data.mcVersion.startsWith("Fabric ") ? 1 : data.mcVersion.startsWith("Forge ") ? 0 : -1;
     if (marker === -1) throwErr("Invalid invite code: wrong format");
-    const parts = data.mcVersion.split(" ")[1]?.split(".") ?? [];
-    const minor = Number(parts[1]);
-    const patch = parts[2] !== undefined ? Number(parts[2]) : 0;
-    if (!Number.isInteger(minor) || minor < 0 || minor > 0xff || !Number.isInteger(patch) || patch < 0 || patch > 0xff) throwErr("Invalid invite code: wrong format");
+    const mcVersion = data.mcVersion.split(" ")[1] ?? "";
+    if (!/^\d+\.\d+(?:\.\d+)?$/.test(mcVersion)) throwErr("Invalid invite code: wrong format");
     u8(marker);
-    u8(minor);
-    u8(patch);
+    str(mcVersion);
     str(data.nickName);
     str(data.serverName);
     const repoUrl = data.repoUrl.startsWith("git@github.com:") && data.repoUrl.endsWith(".git")
@@ -634,8 +632,8 @@ Categories=Application;`,
     if (flags !== 0 && flags !== 1) bad();
     const marker = u8();
     if (marker !== 0 && marker !== 1) bad();
-    const minor = u8();
-    const patch = u8();
+    const mcVersion = str();
+    if (!/^\d+\.\d+(?:\.\d+)?$/.test(mcVersion)) bad();
     const nickName = str();
     const serverName = str();
     const repoUrl = str();
@@ -650,7 +648,7 @@ Categories=Application;`,
       serverName,
       privateKey,
       repoUrl: `git@github.com:${repoUrl}.git`,
-      mcVersion: (marker === 1 ? "Fabric " : "Forge ") + `1.${minor}${patch ? "." + patch : ""}`,
+      mcVersion: (marker === 1 ? "Fabric " : "Forge ") + mcVersion,
       playersDataSync: flags === 1,
     };
   }

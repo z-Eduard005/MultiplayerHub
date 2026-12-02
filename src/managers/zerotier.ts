@@ -12,6 +12,7 @@ type ZtNet = { nwid: string };
 export default class Zerotier {
   static readonly ADMIN_URL = "https://central.zerotier.com";
   private static readonly NEW_ORG_URL = `${Zerotier.ADMIN_URL}/org/new`;
+  static readonly NETWORK_URL = `${Zerotier.ADMIN_URL}/network`;
   static readonly FILE = IS_WIN32
     ? join("C:", "Program Files (x86)", "ZeroTier", "One", "zerotier-cli.bat")
     : join("/usr", "bin", "zerotier-cli");
