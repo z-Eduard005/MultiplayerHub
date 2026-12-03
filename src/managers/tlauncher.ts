@@ -1,20 +1,30 @@
 import { readFile, writeFile, readdir, cp, rename, rm } from "fs/promises";
 import { exists, run, log, throwErr, tryCatch } from "../utils"
 import { join, extname, resolve } from "path";
-import { APP_NAME, IS_WIN32, LINUX_SHELL, MC_DIR, MC_DIR_ERROR_PATH, VERSIONS_DIR } from "../constants";
+import { APP_NAME, IS_WIN32, LINUX_SHELL, MC_DIR, MC_DIR_ERROR_PATH, GAME_DIR, VERSIONS_DIR } from "../constants";
 import UI from "./ui";
 import { spawn } from "child_process";
 import Process from "./process";
 import App from "./app";
 
+type TLProfiles = {
+  userSet?: {
+    selected?: {
+      username?: string;
+      type?: string;
+    };
+  };
+};
+
 export default class Tlauncher {
   private static readonly PROPS_FILE = join(MC_DIR as string, "tl.properties");
+  private static readonly PROFILES_FILE = join(GAME_DIR, "tlauncher_profiles.json");
   private static readonly PROPS_VERSION_ENTRY = `${APP_NAME}=V1`;
   private static readonly FILENAME = IS_WIN32 ? "LL.exe" : "LL.sh";
   private static readonly FILE = join(MC_DIR as string, Tlauncher.FILENAME);
   private static readonly INSTALLER_URL = "https://dl.llaun.ch/legacy/installer";
   private static readonly LINUX_MC_INSTALLER_URL = "https://raw.githubusercontent.com/z-Eduard005/linux-mc-installer/main/installer.sh";
-  private static readonly ALLOWED_ACCOUNT_TYPES = ["login.account.type=minecraft", "login.account.type=ely"]
+  private static readonly ALLOWED_ACCOUNT_TYPES = ["minecraft", "ely"];
   private static readonly REQUIRED_PROPS = [
     "minecraft.versions.old_alpha=false",
     "minecraft.versions.old_beta=false",
@@ -83,19 +93,32 @@ export default class Tlauncher {
     );
   }
 
+  private static async getSelectedAccount(): Promise<{ username: string; type: string } | null> {
+    let account: { username: string; type: string } | null = null;
+
+    await tryCatch(async () => {
+      if (!(await exists(Tlauncher.PROFILES_FILE))) return;
+      const json = JSON.parse(await readFile(Tlauncher.PROFILES_FILE, "utf8")) as TLProfiles;
+
+      const selected = json.userSet?.selected;
+      if (!selected?.username || !selected?.type) return;
+
+      account = { username: selected.username.trim(), type: selected.type.trim() };
+    }, "Failed to read TLauncher account settings", true);
+    return account;
+  }
+
   static async isValidAccount(): Promise<boolean> {
-    if (!await exists(Tlauncher.PROPS_FILE)) return false;
-    const content = await readFile(Tlauncher.PROPS_FILE, "utf8");
-    return Tlauncher.ALLOWED_ACCOUNT_TYPES.some(type => content.includes(type));
+    const account = await Tlauncher.getSelectedAccount();
+    if (!account) return false;
+    return Tlauncher.ALLOWED_ACCOUNT_TYPES.includes(account.type);
   }
 
   static async getAccountName(): Promise<string> {
     return await tryCatch(async () => {
-      const content = await readFile(Tlauncher.PROPS_FILE, "utf8");
-      const match = content.match(/^login\.account=(.+)$/m);
-
-      if (!match) throwErr("Account not found in TLauncher settings");
-      return match![1]!.trim();
+      const account = await Tlauncher.getSelectedAccount();
+      if (!account) throwErr("Account not found in TLauncher settings");
+      return account!.username;
     }, "Failed to read TLauncher account name");
   }
 
