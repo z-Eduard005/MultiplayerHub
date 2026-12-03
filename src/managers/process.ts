@@ -1,6 +1,8 @@
-import { IS_WIN32, USER_DIR, APP_NAME } from "../constants";
+import { IS_WIN32, USER_DIR, APP_NAME, APP_DIR } from "../constants";
 import { isSuccess, log, run, throwErr, tryCatch } from "../utils";
 import { createInterface } from "readline";
+import { mkdir, writeFile } from "fs/promises";
+import { join } from "path";
 import UI from "./ui";
 import Logger from "./logger";
 import Git from "./git";
@@ -53,6 +55,9 @@ export default class Process {
   static async init() {
     process.chdir(USER_DIR);
     await Logger.init();
+
+    await mkdir(APP_DIR, { recursive: true });
+    await writeFile(join(APP_DIR, "ssh_config"), "", "utf8");
 
     if (IS_WIN32) await Process.ensureAdmin();
     await Process.killPrevious();

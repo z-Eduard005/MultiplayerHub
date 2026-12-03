@@ -2,7 +2,7 @@ import type { ChildProcessWithoutNullStreams } from "child_process";
 import { spawn } from "child_process";
 import { setTimeout as setTimeoutPromise } from "timers/promises";
 import { join } from "path";
-import { IS_WIN32, LINUX_SHELL, INSTANCES_DIR } from "./constants";
+import { IS_WIN32, LINUX_SHELL, INSTANCES_DIR, APP_DIR } from "./constants";
 import type { TryCatch, Run } from "./types";
 import { access, constants } from "fs/promises";
 import UI, { type LogType } from "./managers/ui";
@@ -16,7 +16,8 @@ export const run: Run = async (commands, options) => {
       const childEnv = { ...process.env } as Record<string, string>;
       if (options?.gitSshKeyName) {
         const key = join(INSTANCES_DIR, options.gitSshKeyName, "deploy_key").replace(/\\/g, "/");
-        childEnv['GIT_SSH_COMMAND'] = `ssh -o StrictHostKeyChecking=accept-new -o IdentitiesOnly=yes -i ${key}`;
+        const sshConfig = join(APP_DIR, "ssh_config").replace(/\\/g, "/");
+        childEnv['GIT_SSH_COMMAND'] = `ssh -F "${sshConfig}" -o StrictHostKeyChecking=accept-new -o IdentitiesOnly=yes -o IdentityAgent=none -i "${key}"`;
       }
       const child = spawn(c, {
         shell: IS_WIN32 ? true : LINUX_SHELL,
