@@ -63,6 +63,7 @@ tryCatch(
           title: `${serverName.replace(/^0+/, "")} (${inst.version})`,
           desc,
           footerText,
+          searchApearAt: 10,
           backText: `Back (Esc) · /${crumbPrefix}/${serverName.replace(/^0+/, "")}`,
           ...(ready ? (isNotMine
             ? { lockable: true, action: { label: "□ Unlock", run: () => { } } }
@@ -440,6 +441,7 @@ tryCatch(
               title: `${UI.textColor("[2/3]:", "accent")} Server creation...`,
               backText: "Back (Esc) · /Create Server",
               desc: "Choose Minecraft version (install from tlauncher)\n\nNot Supported:\n- fabric below 1.14\n- forge above 1.13.2",
+              searchApearAt: 5,
               refresh: () => getAvailableVersions(),
               action: {
                 label: "> Open TLauncher", run: () => {
