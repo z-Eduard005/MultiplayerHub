@@ -293,23 +293,27 @@ export default class Minecraft {
     return content.trim().split("\n").slice(-10).join("\n");
   }
 
-  private static async isClientRunningLinux(serverName: string) {
+  private static async clientPidsLinux(serverName: string) {
     const suffix = `/home/${serverName}`;
+    const pids: number[] = [];
 
     for (const pid of await readdir("/proc")) {
       if (!/^\d+$/.test(pid)) continue;
 
       const cwd = await readlink(`/proc/${pid}/cwd`).catch(() => "");
-      if (cwd.replace(/\\/g, "/").endsWith(suffix)) return true;
+      if (cwd.replace(/\\/g, "/").endsWith(suffix)) {
+        pids.push(Number(pid));
+        continue;
+      }
 
       const cmdline = await readFile(`/proc/${pid}/cmdline`, "utf8").catch(() => "");
       if (!cmdline) continue;
 
       const args = cmdline.split("\0").map(arg => arg.replace(/\\/g, "/"));
-      if (args.some(arg => arg.endsWith(suffix))) return true;
+      if (args.some(arg => arg.endsWith(suffix))) pids.push(Number(pid));
     }
 
-    return false;
+    return pids;
   }
 
   private static matchesClient(text: string, serverName: string) {
@@ -327,12 +331,12 @@ export default class Minecraft {
     return false;
   }
 
-  private static async isClientRunningWindows(serverName: string) {
+  private static async clientPidsWindows(serverName: string) {
     const output = await new Promise<string>((resolve) => {
       const child = spawn("powershell", [
         "-NoProfile",
         "-Command",
-        "Get-CimInstance Win32_Process -Filter \"Name='javaw.exe'\" | ForEach-Object { $_.CommandLine }",
+        "Get-CimInstance Win32_Process -Filter \"Name='javaw.exe'\" | ForEach-Object { \"$($_.ProcessId)|$($_.CommandLine)\" }",
       ], { windowsHide: true });
 
       let stdout = "";
@@ -343,24 +347,57 @@ export default class Minecraft {
       child.on("close", () => resolve(stdout));
     });
 
+    const pids: number[] = [];
+
     for (const line of output.split(/\r?\n/)) {
-      if (Minecraft.matchesClient(line, serverName)) return true;
+      const separator = line.indexOf("|");
+      if (separator === -1) continue;
 
-      const argFile = line.match(/@"([^"]+)"|@([^\s"']+)/);
-      const path = argFile?.[1] ?? argFile?.[2];
-      if (!path) continue;
+      const pid = Number(line.slice(0, separator));
+      const command = line.slice(separator + 1);
+      if (!pid || !command) continue;
 
-      const args = await readFile(path, "utf8").catch(() => "");
-      if (Minecraft.matchesClient(args.replace(/\\\\/g, "\\"), serverName)) return true;
+      let running = Minecraft.matchesClient(command, serverName);
+
+      if (!running) {
+        const argFile = command.match(/@"([^"]+)"|@([^\s"']+)/);
+        const path = argFile?.[1] ?? argFile?.[2];
+
+        if (path) {
+          const args = await readFile(path, "utf8").catch(() => "");
+          running = Minecraft.matchesClient(args.replace(/\\\\/g, "\\"), serverName);
+        }
+      }
+
+      if (running) pids.push(pid);
     }
 
-    return false;
+    return pids;
   }
 
-  private static isClientRunning(serverName: string) {
+  private static getClientPids(serverName: string) {
     return IS_WIN32
-      ? Minecraft.isClientRunningWindows(serverName)
-      : Minecraft.isClientRunningLinux(serverName);
+      ? Minecraft.clientPidsWindows(serverName)
+      : Minecraft.clientPidsLinux(serverName);
+  }
+
+  private static async isClientRunning(serverName: string) {
+    return (await Minecraft.getClientPids(serverName)).length > 0;
+  }
+
+  static async killClient(serverName: string) {
+    const pids = await Minecraft.getClientPids(serverName);
+    if (!pids.length) return;
+
+    log(`Closing Minecraft "${serverName}"...`, "info");
+
+    for (const pid of pids) {
+      await tryCatch(
+        () => process.kill(pid),
+        `Failed to close Minecraft "${serverName}"`,
+        true
+      );
+    }
   }
 
   static async launch(serverName: string, mcVersion: string, onError?: (message: string) => void) {

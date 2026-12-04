@@ -662,6 +662,7 @@ Categories=Application;`,
   static async closeInstance(name: string, networkId: string) {
     App.runningInstance = null;
     UI.stopBadge();
+    await Minecraft.killClient(name);
     await Java.kill();
     Git.worldDisableRepeatedPush();
 
