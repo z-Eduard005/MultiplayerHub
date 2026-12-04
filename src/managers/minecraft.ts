@@ -1,6 +1,5 @@
 import { join, relative, sep } from "path";
-import { existsSync, readFileSync, readdirSync, readlinkSync, openSync, closeSync } from "fs";
-import { mkdir, readFile, rm, writeFile } from "fs/promises";
+import { mkdir, open, readFile, readdir, readlink, rm, writeFile } from "fs/promises";
 import { spawn } from "child_process";
 import { exists, log, throwErr, tryCatch } from "../utils";
 import { APP_DIR, APP_VERSION, GAME_DIR, IS_WIN32, MC_DIR, PFX_FLAG_FILE, USER_DIR, VERSIONS_DIR } from "../constants";
@@ -172,7 +171,7 @@ export default class Minecraft {
 
   private static async account() {
     const profiles = JSON.parse(
-      await readFile(join(GAME_DIR, "tlauncher_profiles.json"), "utf8")
+      await readFile(Tlauncher.PROFILES_FILE, "utf8")
     ) as Profiles;
 
     const selected = profiles.userSet?.selected;
@@ -207,7 +206,7 @@ export default class Minecraft {
     return { username, uuid, token, userType };
   }
 
-  private static javaPath(json: VersionJson) {
+  private static async javaPath(json: VersionJson) {
     const major = json.javaVersion?.majorVersion ?? 8;
     const fallback = major >= 25
       ? "java-runtime-epsilon"
@@ -219,11 +218,11 @@ export default class Minecraft {
 
     const runtime = json.javaVersion?.component ?? fallback;
     const exe = join(MC_DIR, "jre", runtime, "windows-x64", runtime, "bin", "javaw.exe");
-    return existsSync(exe) ? exe : join(MC_DIR, "jre", "x64", "bin", "javaw.exe");
+    return await exists(exe) ? exe : join(MC_DIR, "jre", "x64", "bin", "javaw.exe");
   }
 
-  private static clientJavaArgs() {
-    const props = readFileSync(join(MC_DIR, "tl.properties"), "utf8");
+  private static async clientJavaArgs() {
+    const props = await readFile(Tlauncher.PROPS_FILE, "utf8");
     const javaArgs = props.match(/^minecraft\.javaargs=(.+)$/m)?.[1]?.trim();
     if (javaArgs) return javaArgs.match(/"[^"]*"|\S+/g) ?? [];
 
@@ -238,27 +237,28 @@ export default class Minecraft {
     return `C:\\${root}${relative(MC_DIR, path).split(sep).join("\\")}`;
   }
 
-  private static protonPath() {
+  private static async protonPath() {
     const ll = join(MC_DIR, "LL.sh");
-    if (existsSync(ll)) {
-      const match = readFileSync(ll, "utf8").match(/"([^"]*\/proton)"\s+run/);
+    if (await exists(ll)) {
+      const match = (await readFile(ll, "utf8")).match(/"([^"]*\/proton)"\s+run/);
       if (match) return match[1]!;
     }
 
     const common = join(USER_DIR, ".steam", "steam", "steamapps", "common");
-    if (!existsSync(common)) throwErr("Proton not found, reinstall tlauncher");
+    if (!(await exists(common))) throwErr("Proton not found, reinstall tlauncher");
 
-    const proton = readdirSync(common)
-      .filter(dir => dir.startsWith("Proton"))
-      .map(dir => join(common, dir, "proton"))
-      .find(existsSync);
+    for (const dir of await readdir(common)) {
+      if (!dir.startsWith("Proton")) continue;
 
-    if (!proton) throwErr("Proton not found, reinstall tlauncher");
-    return proton!;
+      const proton = join(common, dir, "proton");
+      if (await exists(proton)) return proton;
+    }
+
+    return throwErr("Proton not found, reinstall tlauncher");
   }
 
-  private static protonEnv() {
-    const id = readFileSync(PFX_FLAG_FILE, "utf8").trim();
+  private static async protonEnv() {
+    const id = (await readFile(PFX_FLAG_FILE, "utf8")).trim();
     return {
       ...process.env,
       STEAM_COMPAT_CLIENT_INSTALL_PATH: join(USER_DIR, ".steam", "steam"),
@@ -266,7 +266,7 @@ export default class Minecraft {
     };
   }
 
-  private static classpath(json: VersionJson, clientJar: string) {
+  private static async classpath(json: VersionJson, clientJar: string) {
     const jars = [clientJar];
     const missing: string[] = [];
 
@@ -276,7 +276,7 @@ export default class Minecraft {
       const path = lib.downloads?.artifact?.path ?? Minecraft.mavenPath(lib.name);
       if (!path) continue;
       const jar = join(GAME_DIR, "libraries", path);
-      if (existsSync(jar)) jars.push(jar);
+      if (await exists(jar)) jars.push(jar);
       else missing.push(path);
     }
 
@@ -288,31 +288,22 @@ export default class Minecraft {
     return jars;
   }
 
-  private static logTail(file: string) {
-    try {
-      return readFileSync(file, "utf8").trim().split("\n").slice(-10).join("\n");
-    } catch {
-      return "";
-    }
+  private static async logTail(file: string) {
+    const content = await readFile(file, "utf8").catch(() => "");
+    return content.trim().split("\n").slice(-10).join("\n");
   }
 
-  private static isClientRunningLinux(serverName: string) {
+  private static async isClientRunningLinux(serverName: string) {
     const suffix = `/home/${serverName}`;
 
-    for (const pid of readdirSync("/proc")) {
+    for (const pid of await readdir("/proc")) {
       if (!/^\d+$/.test(pid)) continue;
 
-      try {
-        const cwd = readlinkSync(`/proc/${pid}/cwd`).replace(/\\/g, "/");
-        if (cwd.endsWith(suffix)) return true;
-      } catch { }
+      const cwd = await readlink(`/proc/${pid}/cwd`).catch(() => "");
+      if (cwd.replace(/\\/g, "/").endsWith(suffix)) return true;
 
-      let cmdline = "";
-      try {
-        cmdline = readFileSync(`/proc/${pid}/cmdline`, "utf8");
-      } catch {
-        continue;
-      }
+      const cmdline = await readFile(`/proc/${pid}/cmdline`, "utf8").catch(() => "");
+      if (!cmdline) continue;
 
       const args = cmdline.split("\0").map(arg => arg.replace(/\\/g, "/"));
       if (args.some(arg => arg.endsWith(suffix))) return true;
@@ -359,34 +350,37 @@ export default class Minecraft {
       const path = argFile?.[1] ?? argFile?.[2];
       if (!path) continue;
 
-      try {
-        const args = readFileSync(path, "utf8").replace(/\\\\/g, "\\");
-        if (Minecraft.matchesClient(args, serverName)) return true;
-      } catch { }
+      const args = await readFile(path, "utf8").catch(() => "");
+      if (Minecraft.matchesClient(args.replace(/\\\\/g, "\\"), serverName)) return true;
     }
 
     return false;
   }
 
-  private static async isClientRunning(serverName: string) {
+  private static isClientRunning(serverName: string) {
     return IS_WIN32
-      ? await Minecraft.isClientRunningWindows(serverName)
+      ? Minecraft.isClientRunningWindows(serverName)
       : Minecraft.isClientRunningLinux(serverName);
   }
 
   static async launch(serverName: string, mcVersion: string, onError?: (message: string) => void) {
     return await tryCatch(async () => {
-      if (!existsSync(MC_DIR)) throwErr("TLauncher not found, install it first");
+      if (!(await exists(MC_DIR))) throwErr("TLauncher not found, install it first");
 
       const versionDir = join(VERSIONS_DIR, serverName);
       const jsonFile = join(versionDir, `${serverName}.json`);
-      if (!existsSync(jsonFile)) throwErr(`Version "${serverName}" is not installed`);
+      if (!(await exists(jsonFile))) throwErr(`Version "${serverName}" is not installed`);
 
       const json = JSON.parse(await readFile(jsonFile, "utf8")) as VersionJson;
-      const clientJar = [
-        join(versionDir, `${json.jar ?? serverName}.jar`),
-        join(versionDir, `${serverName}.jar`),
-      ].find(existsSync) ?? "";
+
+      let clientJar = "";
+      for (const file of [`${json.jar ?? serverName}.jar`, `${serverName}.jar`]) {
+        const jar = join(versionDir, file);
+        if (await exists(jar)) {
+          clientJar = jar;
+          break;
+        }
+      }
       if (!clientJar) return false;
 
       const gameDir = join(GAME_DIR, "home", serverName);
@@ -394,9 +388,9 @@ export default class Minecraft {
       await mkdir(gameDir, { recursive: true });
       await mkdir(nativesDir, { recursive: true });
 
-      if (readdirSync(nativesDir).length === 0) return false;
+      if ((await readdir(nativesDir)).length === 0) return false;
 
-      const classpath = Minecraft.classpath(json, clientJar);
+      const classpath = await Minecraft.classpath(json, clientJar);
       if (!classpath) return false;
 
       const toPath = IS_WIN32 ? (path: string) => path : Minecraft.winPath;
@@ -423,28 +417,30 @@ export default class Minecraft {
         ? Minecraft.resolveArgs(json.arguments.game, tokens)
         : Minecraft.legacyArgs(json.minecraftArguments ?? "", tokens);
 
-      const java = Minecraft.javaPath(json);
-      if (!existsSync(java)) return false;
-      const args = [...Minecraft.clientJavaArgs(), ...jvmArgs, json.mainClass, ...gameArgs];
+      const java = await Minecraft.javaPath(json);
+      if (!(await exists(java))) return false;
+
+      const javaArgs = await Minecraft.clientJavaArgs();
+      const args = [...javaArgs, ...jvmArgs, json.mainClass, ...gameArgs];
 
       log(`Launching Minecraft ${mcVersion}...`, "info");
 
       const clientLog = join(APP_DIR, "logs", `client-${serverName}.log`);
-      const fd = openSync(clientLog, "w");
+      const fd = await open(clientLog, "w");
       const child = IS_WIN32
-        ? spawn(java, args, { detached: true, stdio: ["ignore", fd, fd], windowsHide: true })
-        : spawn(Minecraft.protonPath(), ["run", Minecraft.winPath(java), ...args], {
-          env: Minecraft.protonEnv(),
+        ? spawn(java, args, { detached: true, stdio: ["ignore", fd.fd, fd.fd], windowsHide: true })
+        : spawn(await Minecraft.protonPath(), ["run", Minecraft.winPath(java), ...args], {
+          env: await Minecraft.protonEnv(),
           detached: true,
-          stdio: ["ignore", fd, fd],
+          stdio: ["ignore", fd.fd, fd.fd],
         });
-      closeSync(fd);
+      await fd.close();
       child.unref();
 
       if (onError) {
         child.on("error", (err) => onError(`Failed to start Minecraft: ${err.message}`));
-        child.on("exit", (code) => {
-          if (code) onError(`Minecraft exited with code ${code}\n${Minecraft.logTail(clientLog)}`);
+        child.on("exit", async (code) => {
+          if (code) onError(`Minecraft exited with code ${code}\n${await Minecraft.logTail(clientLog)}`);
         });
       }
 

@@ -17,8 +17,8 @@ type TLProfiles = {
 };
 
 export default class Tlauncher {
-  private static readonly PROPS_FILE = join(MC_DIR as string, "tl.properties");
-  private static readonly PROFILES_FILE = join(GAME_DIR, "tlauncher_profiles.json");
+  static readonly PROPS_FILE = join(MC_DIR as string, "tl.properties");
+  static readonly PROFILES_FILE = join(GAME_DIR, "tlauncher_profiles.json");
   private static readonly PROPS_VERSION_ENTRY = `${APP_NAME}=V1`;
   private static readonly FILENAME = IS_WIN32 ? "LL.exe" : "LL.sh";
   private static readonly FILE = join(MC_DIR as string, Tlauncher.FILENAME);
