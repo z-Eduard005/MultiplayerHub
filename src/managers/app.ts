@@ -29,6 +29,7 @@ import UI from "./ui";
 import Java from "./java";
 import Hosting from "./hosting";
 import Git from "./git";
+import Minecraft from "./minecraft";
 
 type GithubRelease = {
   tag_name: string;
@@ -706,8 +707,9 @@ Categories=Application;`,
       await Zerotier.join(ztNetworkId, instance.owner === "me");
       Zerotier.ip = await Zerotier.getIP();
 
-      await Tlauncher.chooseVersion(serverName);
-      Tlauncher.open();
+      Minecraft.launchClient(serverName, instance.version, (message) => {
+        instanceError.value = message;
+      });
 
       const ownerName = await Tlauncher.getAccountName();
       Hosting.nickName = ownerName;
