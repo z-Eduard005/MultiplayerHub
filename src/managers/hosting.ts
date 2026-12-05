@@ -96,7 +96,7 @@ export default class Hosting {
             Buffer.from(JSON.stringify({
               type: "WHOIS_ACK",
               ip: Zerotier.ip,
-              nickName: Hosting.nickName,
+              nickName: instance.owner === "me" ? Hosting.nickName : null,
               instanceId: instance.id,
             })),
             Hosting.BROADCAST_PORT,
@@ -117,9 +117,9 @@ export default class Hosting {
   }
 
   private static async handleHostMessage(msg: BroadcastData, instance: Instance, onUpdate: (owner: string) => Promise<void>) {
-    if (Hosting.nickName !== msg.nickName) {
-      Hosting.nickName = msg.nickName;
-      if (msg.nickName) await onUpdate(msg.nickName);
+    if (instance.owner !== "me" && msg.nickName && instance.owner !== msg.nickName) {
+      await onUpdate(msg.nickName);
+      instance.owner = msg.nickName;
     }
 
     if (Hosting.state === "LOOKING") {

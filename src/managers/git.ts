@@ -204,6 +204,8 @@ export default class Git {
   static async syncWorld(serverName: string) {
     const worldDir = join(INSTANCES_DIR, serverName, "server", "world");
     const gitWorldDir = `${worldDir}-git`;
+
+    const spinner = UI.spinner();
     log("World synchronization...", "info");
 
     await tryCatch(async () => {
@@ -226,7 +228,11 @@ export default class Git {
         await run("git reset --hard FETCH_HEAD", { inherit: true, cwd: gitWorldDir });
         await Git.syncCmd(gitWorldDir, worldDir);
       }
-    }, "Failed world synchronization");
+    }, (err) => {
+      spinner.stop();
+      throwErr(`Failed world synchronization\n${err}`);
+    });
+    spinner.stop();
   };
 
   private static async ensureRepo(dir: string, branch: "server" | "world", url: string, serverName: string) {
