@@ -272,7 +272,7 @@ export default class Minecraft {
 
     for (const lib of json.libraries ?? []) {
       if (!Minecraft.ruleAllows(lib.rules)) continue;
-      if (lib.natives || lib.name.includes(":natives-")) continue;
+      if (lib.natives) continue;
       const path = lib.downloads?.artifact?.path ?? Minecraft.mavenPath(lib.name);
       if (!path) continue;
       const jar = join(GAME_DIR, "libraries", path);
@@ -438,6 +438,7 @@ export default class Minecraft {
         auth_uuid: account.uuid,
         auth_access_token: account.token,
         user_type: account.userType,
+        user_properties: "{}",
         version_name: json.id ?? serverName,
         version_type: "release",
         game_directory: toPath(gameDir),
@@ -474,6 +475,26 @@ export default class Minecraft {
       await fd.close();
       child.unref();
 
+      let earlyExit: number | null = null;
+      const failed = await new Promise<boolean>((resolve) => {
+        const timer = setTimeout(() => resolve(false), 15000);
+        child.once("error", () => {
+          clearTimeout(timer);
+          resolve(true);
+        });
+        child.once("exit", (code) => {
+          clearTimeout(timer);
+          earlyExit = code;
+          resolve(code !== 0);
+        });
+      });
+
+      if (failed) {
+        const reason = earlyExit === null ? "" : ` (exit code ${earlyExit})`;
+        log(`Minecraft failed to start${reason}`, "warning");
+        return false;
+      }
+
       if (onError) {
         child.on("error", (err) => onError(`Failed to start Minecraft: ${err.message}`));
         child.on("exit", async (code) => {
@@ -495,7 +516,7 @@ export default class Minecraft {
       const launched = await Minecraft.launch(serverName, mcVersion, onError);
       if (launched) return;
 
-      log("Missing client files, launching via TLauncher...", "warning");
+      log("Launching via TLauncher...", "warning");
       await Tlauncher.chooseVersion(serverName);
       await Tlauncher.open();
     }, "Failed to launch Minecraft", true);
