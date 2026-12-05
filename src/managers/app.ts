@@ -775,6 +775,15 @@ Categories=Application;`,
             Git.worldEnableRepeatedPush(serverName);
           }
         });
+
+        Java.process?.stderr.on("data", (data) => {
+          if (instance.owner === "me") {
+            process.stderr.write(data);
+          } else if (!notOwnerNotified) {
+            notOwnerNotified = true;
+            process.stdout.write("[server output hidden]\n");
+          }
+        });
       });
 
       clearInterval(closePoll);

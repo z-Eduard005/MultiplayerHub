@@ -26,7 +26,7 @@ export default class Java {
   static readonly MAX_SUGGESTED_RAM_MB = 6144;
   private static readonly SUGGESTED_RAM_PERCENTAGE = 0.25;
   static readonly PORT = "25564";
-  static process: ChildProcessByStdio<Stream.Writable, Stream.Readable, null> | null = null;
+  static process: ChildProcessByStdio<Stream.Writable, Stream.Readable, Stream.Readable> | null = null;
 
   static async start(serverName: string, ram: number, version: string) {
     log("Server is loading...", "info");
@@ -49,7 +49,7 @@ export default class Java {
           "nogui",
         ],
         {
-          stdio: ["pipe", "pipe", "inherit"],
+          stdio: ["pipe", "pipe", "pipe"],
           cwd: serverDir,
           windowsHide: true,
         }
@@ -57,6 +57,7 @@ export default class Java {
     }, "Error while starting java server");
 
     Java.process.stdout.setEncoding("utf8");
+    Java.process.stderr.setEncoding("utf8");
   }
 
   static runMCCommand(cmd: string) {
