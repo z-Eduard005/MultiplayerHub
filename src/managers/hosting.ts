@@ -12,6 +12,7 @@ type BroadcastData = {
   ip: string;
   nickName: string | null;
   instanceId: string | null;
+  hostingFor?: number;
 };
 
 export default class Hosting {
@@ -23,6 +24,7 @@ export default class Hosting {
   private static readonly INITIAL_LISTEN = 2_000;
   private static readonly HEARTBEAT_WINDOW_SIZE = 10;
   private static readonly HEARTBEAT_LOSS_THRESHOLD = 0.5;
+  private static readonly HOSTING_TOLERANCE = 5_000;
   static readonly BAD_CONNECTION_MSG = "Your internet connection is too bad for playing";
   private static socket: Socket;
   private static heartBeatTimer: NodeJS.Timeout | undefined;
@@ -44,6 +46,8 @@ export default class Hosting {
   static state: "LOOKING" | "FOLLOWING" | "HOSTING" = "LOOKING";
   static ip: string | null = null;
   static nickName: string | null = null;
+  private static hostingSince = 0;
+
   static startMonitoring(
     instance: Instance,
     closeFlag: { value: boolean },
@@ -58,6 +62,7 @@ export default class Hosting {
       Hosting.closeReason = null;
       Hosting.whoisProbeActive = false;
       Hosting.probeAttempts = 0;
+      Hosting.hostingSince = 0;
 
       const closePoll = setInterval(() => {
         if (Hosting.closeFlag.value) {
@@ -98,6 +103,7 @@ export default class Hosting {
               ip: Zerotier.ip,
               nickName: instance.owner === "me" ? Hosting.nickName : null,
               instanceId: instance.id,
+              hostingFor: Date.now() - Hosting.hostingSince,
             })),
             Hosting.BROADCAST_PORT,
             rinfo.address,
@@ -167,26 +173,34 @@ export default class Hosting {
       return;
     }
 
-    if (Hosting.state === "HOSTING" && Zerotier.ipToInt(msg.ip) < Zerotier.ipToInt(Zerotier.ip!)) {
-      clearInterval(Hosting.heartBeatTimer);
-      clearTimeout(Hosting.confirmTimer);
-      Hosting.state = "FOLLOWING";
-      Hosting.ip = msg.ip;
-      if (Hosting.confirmed) {
-        Hosting.closeReason = "Divergence detected, instance closed without saving!";
-        Hosting.cleanup();
-        Hosting.closeFlag.value = true;
-        return;
-      }
-      Hosting.whoisProbeActive = false;
-      clearTimeout(Hosting.probeTimer);
+    if (Hosting.state === "HOSTING" && msg.hostingFor !== undefined) {
+      const mine = Date.now() - Hosting.hostingSince;
+      const tie = Math.abs(msg.hostingFor - mine) <= Hosting.HOSTING_TOLERANCE;
+      const demote =
+        msg.hostingFor > mine + Hosting.HOSTING_TOLERANCE ||
+        (tie && Zerotier.ipToInt(msg.ip) < Zerotier.ipToInt(Zerotier.ip!));
 
-      const fullIP = `${msg.ip}:${Java.PORT}`;
-      log(`Reconnecting to new host on ${fullIP}`, "info");
-      await Minecraft.addServer(fullIP, instance.name);
-      Hosting.startHeartbeatCheck();
-      Hosting.heartbeatArrived = true;
-      Hosting.continueMonitoring(instance);
+      if (demote) {
+        clearInterval(Hosting.heartBeatTimer);
+        clearTimeout(Hosting.confirmTimer);
+        Hosting.state = "FOLLOWING";
+        Hosting.ip = msg.ip;
+        if (Hosting.confirmed) {
+          Hosting.closeReason = "Divergence detected, instance closed without saving!";
+          Hosting.cleanup();
+          Hosting.closeFlag.value = true;
+          return;
+        }
+        Hosting.whoisProbeActive = false;
+        clearTimeout(Hosting.probeTimer);
+
+        const fullIP = `${msg.ip}:${Java.PORT}`;
+        log(`Reconnecting to new host on ${fullIP}`, "info");
+        await Minecraft.addServer(fullIP, instance.name);
+        Hosting.startHeartbeatCheck();
+        Hosting.heartbeatArrived = true;
+        Hosting.continueMonitoring(instance);
+      }
     }
   }
 
@@ -228,15 +242,17 @@ export default class Hosting {
     if (Hosting.closed || Hosting.state === "HOSTING") return;
 
     Hosting.state = "HOSTING";
+    Hosting.hostingSince = Date.now();
     Hosting.ip = Zerotier.ip;
     Hosting.probeSpinner?.stop();
     Hosting.probeSpinner = null;
 
     const sendHeartbeat = async () => await tryCatch(
       () => new Promise<void>((resolve, reject) => {
+        const hostingFor = Date.now() - Hosting.hostingSince;
         const heartbeat = instance.owner === "me"
-          ? { type: "HEARTBEAT", ip: Zerotier.ip, nickName: Hosting.nickName, instanceId: instance.id }
-          : { type: "HEARTBEAT", ip: Zerotier.ip, instanceId: instance.id };
+          ? { type: "HEARTBEAT", ip: Zerotier.ip, nickName: Hosting.nickName, instanceId: instance.id, hostingFor }
+          : { type: "HEARTBEAT", ip: Zerotier.ip, instanceId: instance.id, hostingFor };
         Hosting.socket.send(
           Buffer.from(JSON.stringify(heartbeat)),
           Hosting.BROADCAST_PORT,
@@ -329,6 +345,7 @@ export default class Hosting {
 
       Hosting.state = "LOOKING";
       Hosting.ip = null;
+      Hosting.hostingSince = 0;
     });
   }
 
